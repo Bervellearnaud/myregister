@@ -68,9 +68,11 @@ export async function handler(event) {
   }
 
   if (path === '/login' && method === 'POST') {
-    const adminPassword = process.env.ADMIN_PASSWORD || '1234'
+    const adminPassword = process.env.ADMIN_PASSWORD
     const sessionSecret = process.env.SESSION_SECRET
-    if (!sessionSecret) return respond(500, { error: 'La configuration de sécurité du serveur est incomplète.' })
+    if (!adminPassword || !sessionSecret) {
+      return respond(500, { error: 'La configuration de sécurité du serveur est incomplète.' })
+    }
     let body
     try { body = JSON.parse(event.body || '{}') } catch { return respond(400, { error: 'Requête invalide.' }) }
     if (!safeEqual(body.password ?? '', adminPassword)) return respond(401, { error: 'Mot de passe incorrect.' })
