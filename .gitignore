@@ -3,4 +3,3 @@ dist/
 .netlify/
 .env
 .env.*
-!.env.example

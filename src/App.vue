@@ -3,10 +3,14 @@ import { computed, onMounted, ref } from 'vue'
 import {
   ArrowDownLeft, ArrowUpRight, Check, ChevronDown, CircleHelp, Coins,
   LoaderCircle, LogOut, Plus, Search, ShieldCheck, Trash2, Users, Wallet,
-} from 'lucide-vue-next'
+} from '@lucide/vue'
 
-const TOKEN_KEY = 'cotisations_admin_session'
-const token = ref(localStorage.getItem(TOKEN_KEY) || '')
+const PAYMENTS_KEY = 'cotisations_payments'
+const SESSION_KEY = 'cotisations_admin_session'
+// Verrouillage d'interface uniquement : un mot de passe embarqué dans une app statique
+// n'est pas un mécanisme d'authentification sécurisé.
+const INITIAL_PASSWORD_HASH = '03ac674216f3e15c761ee1a5e255f067953623c8b388b4459e13f978d7c846f4'
+const token = ref(sessionStorage.getItem(SESSION_KEY) || '')
 const payments = ref([])
 const loading = ref(false)
 const submitting = ref(false)
@@ -37,36 +41,40 @@ const avatarStyle = (name) => {
   return { background: initialsPalette[index] }
 }
 
-async function api(path, options = {}) {
-  const response = await fetch(`/api${path}`, {
-    ...options,
-    headers: {
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(token.value ? { Authorization: `Bearer ${token.value}` } : {}),
-      ...options.headers,
-    },
-  })
-  let data = {}
-  try { data = await response.json() } catch { /* réponse sans JSON */ }
-  if (!response.ok) {
-    if (response.status === 401 && path !== '/login') signOut(false)
-    throw new Error(data.error || 'Une erreur est survenue.')
-  }
-  return data
+function sortPayments(items) {
+  return [...items].sort((a, b) => b.paid_at.localeCompare(a.paid_at) || b.created_at.localeCompare(a.created_at))
 }
 
-async function loadPayments() {
-  if (!token.value) return
+function loadPayments() {
   loading.value = true
   error.value = ''
   try {
-    const data = await api('/payments')
-    payments.value = data.payments || []
-  } catch (err) {
-    error.value = err.message
+    const saved = localStorage.getItem(PAYMENTS_KEY)
+    const parsed = saved ? JSON.parse(saved) : []
+    payments.value = Array.isArray(parsed) ? sortPayments(parsed) : []
+  } catch {
+    payments.value = []
+    error.value = 'Impossible de lire les données enregistrées dans ce navigateur.'
   } finally {
     loading.value = false
   }
+}
+
+function savePayments(items) {
+  try {
+    localStorage.setItem(PAYMENTS_KEY, JSON.stringify(items))
+    payments.value = sortPayments(items)
+    return true
+  } catch {
+    error.value = 'Enregistrement impossible. Vérifiez l’espace disponible dans ce navigateur.'
+    return false
+  }
+}
+
+async function sha256(value) {
+  const encoded = new TextEncoder().encode(value)
+  const digest = await window.crypto.subtle.digest('SHA-256', encoded)
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('')
 }
 
 async function login() {
@@ -77,13 +85,16 @@ async function login() {
   loggingIn.value = true
   error.value = ''
   try {
-    const data = await api('/login', { method: 'POST', body: JSON.stringify({ password: password.value }) })
-    token.value = data.token
-    localStorage.setItem(TOKEN_KEY, data.token)
+    if (await sha256(password.value) !== INITIAL_PASSWORD_HASH) {
+      error.value = 'Mot de passe incorrect.'
+      return
+    }
+    sessionStorage.setItem(SESSION_KEY, 'connected')
+    token.value = 'connected'
     password.value = ''
-    await loadPayments()
-  } catch (err) {
-    error.value = err.message
+    loadPayments()
+  } catch {
+    error.value = 'La vérification du mot de passe n’est pas disponible dans ce navigateur.'
   } finally {
     loggingIn.value = false
   }
@@ -92,39 +103,40 @@ async function login() {
 function signOut(showNotice = true) {
   token.value = ''
   payments.value = []
-  localStorage.removeItem(TOKEN_KEY)
+  sessionStorage.removeItem(SESSION_KEY)
   error.value = ''
   if (showNotice) notice.value = 'Vous êtes déconnecté.'
 }
 
-async function addPayment() {
+function addPayment() {
   error.value = ''
   notice.value = ''
-  submitting.value = true
-  try {
-    const data = await api('/payments', {
-      method: 'POST',
-      body: JSON.stringify({ name: form.value.name, amount: form.value.amount, date: form.value.date }),
-    })
-    payments.value.unshift(data.payment)
-    form.value = { name: '', amount: '', date: new Date().toLocaleDateString('en-CA') }
-    notice.value = 'Le paiement a bien été enregistré.'
-  } catch (err) {
-    error.value = err.message
-  } finally {
-    submitting.value = false
+  const name = form.value.name.trim()
+  const amount = Number(form.value.amount)
+  if (!name || name.length > 120 || !Number.isFinite(amount) || amount <= 0 || !form.value.date) {
+    error.value = 'Vérifiez le nom, le montant et la date du paiement.'
+    return
   }
+  submitting.value = true
+  const payment = {
+    id: window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    member_name: name,
+    amount: Math.round(amount),
+    paid_at: form.value.date,
+    created_at: new Date().toISOString(),
+  }
+  if (savePayments([payment, ...payments.value])) {
+    form.value = { name: '', amount: '', date: new Date().toLocaleDateString('en-CA') }
+    notice.value = 'Le paiement a bien été enregistré sur cet appareil.'
+  }
+  submitting.value = false
 }
 
-async function removePayment(payment) {
+function removePayment(payment) {
   if (!window.confirm(`Supprimer le paiement de ${formatMoney(payment.amount)} enregistré au nom de ${payment.member_name} ?`)) return
   error.value = ''
-  try {
-    await api('/payments', { method: 'DELETE', body: JSON.stringify({ id: payment.id }) })
-    payments.value = payments.value.filter((item) => item.id !== payment.id)
+  if (savePayments(payments.value.filter((item) => item.id !== payment.id))) {
     notice.value = 'Le paiement a été supprimé.'
-  } catch (err) {
-    error.value = err.message
   }
 }
 
@@ -150,7 +162,7 @@ onMounted(() => {
           <ArrowUpRight v-if="!loggingIn" :size="17" />
         </button>
       </form>
-      <div class="login-foot"><ShieldCheck :size="15" /> Accès réservé à l’administrateur</div>
+      <div class="login-foot"><ShieldCheck :size="15" /> Verrouillage simple sur cet appareil</div>
     </div>
     <span class="login-copyright">Un suivi clair, en toute simplicité.</span>
   </main>
@@ -164,7 +176,7 @@ onMounted(() => {
       <div class="workspace-label">ESPACE DE TRAVAIL</div>
       <button class="nav-item active" type="button"><span class="nav-dot"></span>Vue d’ensemble</button>
       <div class="sidebar-bottom">
-        <div class="secure-card"><span class="secure-icon"><ShieldCheck :size="16" /></span><div><strong>Espace sécurisé</strong><small>Session administrateur</small></div><span class="online-dot"></span></div>
+        <div class="secure-card"><span class="secure-icon"><ShieldCheck :size="16" /></span><div><strong>Stockage local</strong><small>Données sur cet appareil</small></div><span class="online-dot"></span></div>
         <button class="logout-button" @click="signOut()"><LogOut :size="17" /> Se déconnecter</button>
         <div class="sidebar-footer">COTI. <span>·</span> SUIVI DES COTISATIONS</div>
       </div>
@@ -215,7 +227,7 @@ onMounted(() => {
               <p v-if="notice" class="form-success" role="status"><Check :size="15" />{{ notice }}</p>
               <button class="primary-button add-button" type="submit" :disabled="submitting"><LoaderCircle v-if="submitting" class="spin" :size="16" /><Plus v-else :size="17" /><span>{{ submitting ? 'Enregistrement…' : 'Enregistrer le paiement' }}</span></button>
             </form>
-            <div class="secure-note"><ShieldCheck :size="15" /><span>Vos données sont enregistrées de façon sécurisée.</span></div>
+            <div class="secure-note"><ShieldCheck :size="15" /><span>Les données restent dans le stockage de ce navigateur.</span></div>
           </article>
 
           <article class="panel payments-panel">
@@ -230,7 +242,7 @@ onMounted(() => {
             <div class="table-footer"><span>Affichage de {{ filteredPayments.length }} paiement{{ filteredPayments.length > 1 ? 's' : '' }}</span><span class="footer-total">Total <strong>{{ formatMoney(total) }}</strong></span></div>
           </article>
         </section>
-        <footer class="page-footer"><span>Une gestion simple pour votre groupe.</span><span><span class="footer-green-dot"></span> Connecté à Supabase</span></footer>
+        <footer class="page-footer"><span>Une gestion simple pour votre groupe.</span><span><span class="footer-green-dot"></span> Stockage local · ce navigateur</span></footer>
       </div>
     </main>
   </div>
