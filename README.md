@@ -16,7 +16,7 @@ Dans **Site configuration → Environment variables**, définir les valeurs suiv
 
 - `SUPABASE_URL` : `https://kxpvghjgiipfunpuhhch.supabase.co`
 - `SUPABASE_SERVICE_ROLE_KEY` : clé secrète `service_role` du projet Supabase. La saisir uniquement dans Netlify, jamais dans le code ni dans le navigateur.
-- `ADMIN_PASSWORD` : mot de passe administrateur. Valeur initiale souhaitée : `1234`. Il est fortement recommandé de choisir un mot de passe long et unique avant d'ouvrir le site au public.
+- `ADMIN_PASSWORD` : mot de passe administrateur, défini uniquement dans les variables Netlify. Utiliser un mot de passe long et unique avant d'ouvrir le site au public.
 - `SESSION_SECRET` : valeur aléatoire longue pour signer les sessions (au moins 32 octets). Génération possible : `openssl rand -hex 32`.
 
 Après modification des variables, relancer un déploiement Netlify. Ne pas publier `.env` ou la clé `service_role`.
@@ -44,4 +44,4 @@ Netlify Dev sert Vue et les fonctions ensemble. Ne jamais committer le fichier `
 
 ## Sécurité
 
-L'interface ne contient aucun secret Supabase. L'accès administrateur passe par une session signée à durée limitée (7 jours). Les fonctions vérifient la session avant de lire, ajouter ou supprimer un paiement. Remplacer le mot de passe initial `1234` avant un usage réel.
+L'interface ne contient aucun secret Supabase. L'accès administrateur passe par une session signée à durée limitée (7 jours). Les fonctions vérifient la session avant de lire, ajouter ou supprimer un paiement. Le serveur refuse la connexion si les variables de sécurité ne sont pas configurées ; les valeurs réelles ne doivent jamais être commitées.
