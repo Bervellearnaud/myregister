@@ -227,7 +227,7 @@ onMounted(() => {
     <main id="top" class="main-area">
       <header class="topbar">
         <div class="breadcrumb"><span>Mon espace</span><ChevronDown :size="14" /><strong>Vue d’ensemble</strong></div>
-        <div class="topbar-right"><span class="today-label">{{ new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()) }}</span><span class="admin-avatar">A</span></div>
+        <div class="topbar-right"><span class="today-label">{{ new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date()) }}</span><button class="mobile-logout" type="button" aria-label="Se déconnecter" title="Se déconnecter" @click="signOut()"><LogOut :size="19" /></button><span class="admin-avatar">A</span></div>
       </header>
 
       <div class="dashboard-content">
