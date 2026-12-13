@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import {
   ArrowDownLeft, ArrowUpRight, Check, ChevronDown, CircleHelp, Coins,
-  LoaderCircle, LogOut, Plus, Search, ShieldCheck, Trash2, Users, Wallet,
+  Download, FileSpreadsheet, LoaderCircle, LogOut, Plus, Search, ShieldCheck, Trash2, Users, Wallet,
 } from '@lucide/vue'
 
 const PAYMENTS_KEY = 'cotisations_payments'
@@ -132,6 +132,48 @@ function addPayment() {
   submitting.value = false
 }
 
+function downloadFile(content, filename, mimeType) {
+  const blob = new Blob([content], { type: mimeType })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function exportJson() {
+  if (!payments.value.length) return
+  error.value = ''
+  const backup = {
+    format: 'coti-payments-backup',
+    version: 1,
+    exported_at: new Date().toISOString(),
+    payments: payments.value,
+  }
+  downloadFile(JSON.stringify(backup, null, 2), `cotisations-sauvegarde-${new Date().toLocaleDateString('en-CA')}.json`, 'application/json;charset=utf-8')
+  notice.value = 'La sauvegarde JSON a été téléchargée.'
+}
+
+function exportCsv() {
+  if (!payments.value.length) return
+  error.value = ''
+  const quote = (value) => {
+    const text = String(value ?? '')
+    const safeText = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text
+    return `"${safeText.replaceAll('"', '""')}"`
+  }
+  const rows = [
+    ['Nom', 'Montant (FCFA)', 'Date'],
+    ...payments.value.map((payment) => [payment.member_name, payment.amount, payment.paid_at]),
+  ]
+  const csv = `\uFEFF${rows.map((row) => row.map(quote).join(';')).join('\r\n')}`
+  downloadFile(csv, `cotisations-${new Date().toLocaleDateString('en-CA')}.csv`, 'text/csv;charset=utf-8')
+  notice.value = 'Le fichier CSV a été téléchargé.'
+}
+
 function removePayment(payment) {
   if (!window.confirm(`Supprimer le paiement de ${formatMoney(payment.amount)} enregistré au nom de ${payment.member_name} ?`)) return
   error.value = ''
@@ -231,7 +273,16 @@ onMounted(() => {
           </article>
 
           <article class="panel payments-panel">
-            <div class="payments-heading"><div><div class="heading-title-row"><h2>Derniers paiements</h2><span class="count-pill">{{ payments.length }}</span></div><p>Historique des cotisations reçues.</p></div><div class="search-box"><Search :size="16" /><input v-model="search" type="search" placeholder="Rechercher…" aria-label="Rechercher un membre" /></div></div>
+            <div class="payments-heading">
+              <div><div class="heading-title-row"><h2>Derniers paiements</h2><span class="count-pill">{{ payments.length }}</span></div><p>Historique des cotisations reçues.</p></div>
+              <div class="payments-tools">
+                <div class="export-actions">
+                  <button class="export-button" type="button" :disabled="!payments.length" title="Télécharger une sauvegarde complète" aria-label="Télécharger une sauvegarde JSON" @click="exportJson"><Download :size="14" /><span>JSON</span></button>
+                  <button class="export-button" type="button" :disabled="!payments.length" title="Exporter pour ouvrir dans un tableur" aria-label="Exporter les paiements en CSV" @click="exportCsv"><FileSpreadsheet :size="14" /><span>CSV</span></button>
+                </div>
+                <div class="search-box"><Search :size="16" /><input v-model="search" type="search" placeholder="Rechercher…" aria-label="Rechercher un membre" /></div>
+              </div>
+            </div>
             <div v-if="loading" class="loading-state"><LoaderCircle class="spin" :size="22" /><span>Chargement des paiements…</span></div>
             <div v-else-if="!filteredPayments.length" class="empty-state"><div class="empty-icon"><CircleHelp :size="21" /></div><strong>{{ search ? 'Aucun résultat' : 'Pas encore de paiement' }}</strong><span>{{ search ? 'Essayez un autre nom.' : 'Les cotisations ajoutées apparaîtront ici.' }}</span></div>
             <div v-else class="table-wrap">
